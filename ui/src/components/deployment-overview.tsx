@@ -229,17 +229,17 @@ function EndpointDetailRow({
   return (
     <p className="group/dns flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
       <span className="shrink-0">{label}</span>
-      <span className="truncate font-mono" title={value}>
+      <span className="min-w-0 flex-1 truncate font-mono" title={value}>
         {value}
       </span>
       <Button
         variant="ghost"
         size="icon"
-        className="h-5 w-5 shrink-0 opacity-0 transition-opacity group-hover/dns:opacity-100"
+        className="h-6 w-6 shrink-0 opacity-0 transition-opacity group-hover/dns:opacity-100"
         aria-label={copyLabel}
         onClick={onCopy}
       >
-        <IconCopy className="size-3" />
+        <IconCopy className="size-3.5" />
       </Button>
     </p>
   )
@@ -296,53 +296,56 @@ function ServiceEndpointsCard({
         {entries.map((entry) => (
           <div
             key={entry.key}
-            className="group flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-2.5 py-1"
+            className="group rounded-md border bg-muted/30 px-2.5 py-1"
           >
-            <div className="min-w-0">
-              <p className="truncate text-xs text-muted-foreground">
-                {/* 名称直接链到服务页面（带 search，只显示这一个）：关联关系在那边维护。 */}
-                <ClusterLink
-                  to={`/services/${encodeURIComponent(entry.namespace)}?search=${encodeURIComponent(entry.name)}`}
-                  className="app-link"
-                >
-                  {entry.name}
-                </ClusterLink>
-                <span className="ml-1">
-                  /{entry.protocol}:{entry.port}
-                </span>
-              </p>
-              <p className="truncate font-mono text-sm font-medium">
+            <p className="truncate text-xs text-muted-foreground">
+              {/* 名称直接链到服务页面（带 search，只显示这一个）：关联关系在那边维护。 */}
+              <ClusterLink
+                to={`/services/${encodeURIComponent(entry.namespace)}?search=${encodeURIComponent(entry.name)}`}
+                className="app-link"
+              >
+                {entry.name}
+              </ClusterLink>
+              <span className="ml-1">
+                /{entry.protocol}:{entry.port}
+              </span>
+            </p>
+            <div className="flex min-w-0 items-center gap-1">
+              <span
+                className="min-w-0 flex-1 truncate font-mono text-sm font-medium"
+                title={entry.access}
+              >
                 {entry.access}
-              </p>
-              {entry.clusterAddress !== null && (
-                <EndpointDetailRow
-                  label={t('deploymentOverview.clusterAddress', '集群内')}
-                  value={entry.clusterAddress}
-                  copyLabel={t(
-                    'deploymentOverview.copyClusterAddress',
-                    '复制集群内地址'
-                  )}
-                  onCopy={() => void copy(entry.clusterAddress as string)}
-                />
-              )}
-              {entry.dns !== null && (
-                <EndpointDetailRow
-                  label={t('deploymentOverview.serviceDns', '内网域名')}
-                  value={entry.dns}
-                  copyLabel={t('deploymentOverview.copyDns', '复制内网域名')}
-                  onCopy={() => void copy(entry.dns as string)}
-                />
-              )}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                aria-label={t('deploymentOverview.copy', '复制')}
+                onClick={() => void copy(entry.access)}
+              >
+                <IconCopy className="size-3.5" />
+              </Button>
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-              aria-label={t('deploymentOverview.copy', '复制')}
-              onClick={() => void copy(entry.access)}
-            >
-              <IconCopy className="size-3.5" />
-            </Button>
+            {entry.clusterAddress !== null && (
+              <EndpointDetailRow
+                label={t('deploymentOverview.clusterAddress', '集群内')}
+                value={entry.clusterAddress}
+                copyLabel={t(
+                  'deploymentOverview.copyClusterAddress',
+                  '复制集群内地址'
+                )}
+                onCopy={() => void copy(entry.clusterAddress as string)}
+              />
+            )}
+            {entry.dns !== null && (
+              <EndpointDetailRow
+                label={t('deploymentOverview.serviceDns', '内网域名')}
+                value={entry.dns}
+                copyLabel={t('deploymentOverview.copyDns', '复制内网域名')}
+                onCopy={() => void copy(entry.dns as string)}
+              />
+            )}
           </div>
         ))}
       </CardContent>
