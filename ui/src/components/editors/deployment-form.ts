@@ -929,6 +929,8 @@ export function generateWorkloadYaml(
     case 'statefulsets': {
       const ssStrategy = formData.strategy
       const partition = Number(ssStrategy?.partition)
+      const ssMinReadySeconds = Number(ssStrategy?.minReadySeconds)
+      const ssRevisionHistoryLimit = Number(ssStrategy?.revisionHistoryLimit)
       // 面板复用 Recreate 来表达 StatefulSet 的 OnDelete。
       const updateType =
         ssStrategy?.type === 'Recreate' ? 'OnDelete' : 'RollingUpdate'
@@ -941,6 +943,14 @@ export function generateWorkloadYaml(
           replicas: formData.replicas,
           selector: { matchLabels: selectorLabels },
           template: podTemplate,
+          ...(ssStrategy?.minReadySeconds &&
+            !Number.isNaN(ssMinReadySeconds) && {
+              minReadySeconds: ssMinReadySeconds,
+            }),
+          ...(ssStrategy?.revisionHistoryLimit &&
+            !Number.isNaN(ssRevisionHistoryLimit) && {
+              revisionHistoryLimit: ssRevisionHistoryLimit,
+            }),
           updateStrategy: {
             type: updateType,
             ...(updateType === 'RollingUpdate' &&
@@ -1543,6 +1553,44 @@ const FORM_MANAGED_SCHEDULING_FIELDS = [
   'priorityClassName',
 ] as const
 
+/**
+ * 表单完整建模的 Pod 网络字段。生成物里没有这个键，就说明用户选回了默认值；
+ * 这些字段同样不能从线上对象恢复。
+ */
+const FORM_MANAGED_NETWORK_FIELDS = [
+  'hostNetwork',
+  'dnsPolicy',
+  'hostname',
+  'subdomain',
+  'dnsConfig',
+  'hostAliases',
+] as const
+
+/**
+ * 表单完整建模、可清空的其它 Pod 字段。生成物省略这些键时，
+ * 线上的旧值必须一并删除，否则清空操作保存后会被原样恢复。
+ */
+const FORM_MANAGED_POD_FIELDS = [
+  'automountServiceAccountToken',
+  'imagePullSecrets',
+  'terminationGracePeriodSeconds',
+  'volumes',
+  'initContainers',
+] as const
+
+/** Deployment 的升级/回滚参数；strategy 在下面整体替换。 */
+const FORM_MANAGED_DEPLOYMENT_SPEC_FIELDS = [
+  'minReadySeconds',
+  'revisionHistoryLimit',
+  'progressDeadlineSeconds',
+] as const
+
+/** StatefulSet 表单同样建模这两个字段；updateStrategy 在下面整体替换。 */
+const FORM_MANAGED_STATEFULSET_SPEC_FIELDS = [
+  'minReadySeconds',
+  'revisionHistoryLimit',
+] as const
+
 /** 取出 manifest 的 PodSpec：模板型工作负载在模板里，裸 Pod 直接在 spec 上。 */
 function podSpecOf(
   manifest: Record<string, unknown>
@@ -1573,6 +1621,90 @@ function isFormRepresentableNodeAffinity(value: unknown): boolean {
       Array.isArray(term.matchExpressions) &&
       term.matchExpressions.length > 0
   )
+}
+
+/**
+ * 把网络字段对齐到表单生成物。overlayObject 只增不减，若不显式删除，
+ * 用户把网络模式从「主机网络」改回「常规」后，线上的 hostNetwork: true
+ * 会在保存时被原样恢复，看起来就像改不回去；DNS 配置同理会残留旧值。
+ */
+function alignFormManagedNetworkFields(
+  mergedPodSpec: Record<string, unknown>,
+  generatedPodSpec: Record<string, unknown>
+): void {
+  for (const field of FORM_MANAGED_NETWORK_FIELDS) {
+    if (!(field in generatedPodSpec)) delete mergedPodSpec[field]
+  }
+}
+
+/**
+ * 把其它 Pod 字段对齐到表单生成物；securityContext 只对齐表单建模的
+ * fsGroup，未建模的子键（runAsUser 等）仍保留线上值。
+ */
+function alignFormManagedPodFields(
+  mergedPodSpec: Record<string, unknown>,
+  generatedPodSpec: Record<string, unknown>
+): void {
+  for (const field of FORM_MANAGED_POD_FIELDS) {
+    if (!(field in generatedPodSpec)) delete mergedPodSpec[field]
+  }
+  const mergedSecurityContext = isPlainObject(mergedPodSpec.securityContext)
+    ? { ...mergedPodSpec.securityContext }
+    : null
+  if (!mergedSecurityContext) return
+  const generatedSecurityContext = isPlainObject(
+    generatedPodSpec.securityContext
+  )
+    ? generatedPodSpec.securityContext
+    : null
+  if (!generatedSecurityContext || !('fsGroup' in generatedSecurityContext)) {
+    delete mergedSecurityContext.fsGroup
+    if (Object.keys(mergedSecurityContext).length === 0) {
+      delete mergedPodSpec.securityContext
+    } else {
+      mergedPodSpec.securityContext = mergedSecurityContext
+    }
+  }
+}
+
+/**
+ * 工作负载级 spec 同样以表单为准：清空升级参数、或删掉 maxSurge / partition 后，
+ * 旧值不能从线上对象复活。只处理表单建模了这些字段的类型；DaemonSet 也有
+ * minReadySeconds，但表单不建模，必须保留线上值。
+ */
+function alignFormManagedWorkloadSpec(
+  merged: Record<string, unknown>,
+  generatedSpec: Record<string, unknown>
+): void {
+  const mergedSpec = isPlainObject(merged.spec) ? merged.spec : null
+  if (!mergedSpec) return
+  if (merged.kind === 'Deployment') {
+    for (const field of FORM_MANAGED_DEPLOYMENT_SPEC_FIELDS) {
+      if (!(field in generatedSpec)) delete mergedSpec[field]
+    }
+    alignFormManagedStrategyField(mergedSpec, generatedSpec, 'strategy')
+  } else if (merged.kind === 'StatefulSet') {
+    for (const field of FORM_MANAGED_STATEFULSET_SPEC_FIELDS) {
+      if (!(field in generatedSpec)) delete mergedSpec[field]
+    }
+    alignFormManagedStrategyField(mergedSpec, generatedSpec, 'updateStrategy')
+  }
+}
+
+/**
+ * 两个滚动参数都清空时生成物不写 strategy，删除线上对象让 API 回到默认值；
+ * 生成物存在时整体替换，避免删掉的 maxSurge / partition 被深合并回来。
+ */
+function alignFormManagedStrategyField(
+  mergedSpec: Record<string, unknown>,
+  generatedSpec: Record<string, unknown>,
+  key: 'strategy' | 'updateStrategy'
+): void {
+  if (!(key in generatedSpec)) {
+    delete mergedSpec[key]
+  } else if (isPlainObject(generatedSpec[key])) {
+    mergedSpec[key] = generatedSpec[key]
+  }
 }
 
 /**
@@ -1668,7 +1800,12 @@ export function mergeEditedManifest(
       mergedPodSpec.restartPolicy = originalPodSpec.restartPolicy
     }
     alignFormManagedSchedulingFields(mergedPodSpec, formPodSpec)
+    alignFormManagedNetworkFields(mergedPodSpec, formPodSpec)
+    alignFormManagedPodFields(mergedPodSpec, formPodSpec)
   }
+
+  const generatedSpec = isPlainObject(generated.spec) ? generated.spec : null
+  if (generatedSpec) alignFormManagedWorkloadSpec(merged, generatedSpec)
 
   const selector = isPlainObject(original.spec)
     ? original.spec.selector

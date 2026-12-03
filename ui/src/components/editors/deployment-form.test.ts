@@ -309,6 +309,220 @@ describe('mergeEditedManifest', () => {
     expect(podSpec.nodeSelector).toEqual({ zone: 'b' })
   })
 
+  it('StatefulSet / DaemonSet 的网络模式从主机网络改回常规后，线上 hostNetwork 不会被恢复', () => {
+    for (const { resourceType, kind } of [
+      { resourceType: 'statefulsets' as const, kind: 'StatefulSet' },
+      { resourceType: 'daemonsets' as const, kind: 'DaemonSet' },
+    ]) {
+      const original = {
+        apiVersion: 'apps/v1',
+        kind,
+        metadata: { name: 'agent', namespace: 'default' },
+        spec: {
+          ...(kind === 'StatefulSet' && { serviceName: 'agent', replicas: 1 }),
+          selector: { matchLabels: { app: 'agent' } },
+          template: {
+            metadata: { labels: { app: 'agent' } },
+            spec: {
+              hostNetwork: true,
+              dnsPolicy: 'ClusterFirstWithHostNet',
+              containers: [{ name: 'app', image: 'nginx:1.25' }],
+            },
+          },
+        },
+      }
+      // 走编辑页同一条链路：线上对象反显成表单，用户把网络模式改回「常规」并
+      // 把 DNS 策略改回默认。
+      const form = parseYamlToFormData(
+        yaml.dump(original),
+        resourceType,
+        initialFormData
+      )
+      form.podSpec.network.hostNetwork = false
+      form.podSpec.network.dnsPolicy = ''
+
+      const generated = yaml.load(
+        generateWorkloadYaml(form, resourceType)
+      ) as Record<string, unknown>
+      const merged = mergeEditedManifest(generated, original)
+      const podSpec = (
+        (merged.spec as Record<string, unknown>).template as {
+          spec: Record<string, unknown>
+        }
+      ).spec
+
+      expect(podSpec.hostNetwork, kind).toBeUndefined()
+      expect(podSpec.dnsPolicy, kind).toBeUndefined()
+    }
+  })
+
+  it('清空的 Pod 级字段不会从线上对象恢复，未建模的 securityContext 子键保留', () => {
+    const original = {
+      apiVersion: 'apps/v1',
+      kind: 'DaemonSet',
+      metadata: { name: 'agent', namespace: 'default' },
+      spec: {
+        selector: { matchLabels: { app: 'agent' } },
+        template: {
+          metadata: { labels: { app: 'agent' } },
+          spec: {
+            automountServiceAccountToken: true,
+            imagePullSecrets: [{ name: 'regcred' }],
+            terminationGracePeriodSeconds: 60,
+            securityContext: { fsGroup: 2000, runAsUser: 1000 },
+            volumes: [{ name: 'data', emptyDir: {} }],
+            initContainers: [{ name: 'init', image: 'busybox:1.36' }],
+            containers: [{ name: 'app', image: 'nginx:1.25' }],
+          },
+        },
+      },
+    }
+    const form = parseYamlToFormData(
+      yaml.dump(original),
+      'daemonsets',
+      initialFormData
+    )
+    // 用户清空这些输入 / 删掉拉取凭据、卷与 init 容器。
+    form.podSpec.automountServiceAccountToken = ''
+    form.podSpec.imagePullSecrets = []
+    form.podSpec.terminationGracePeriodSeconds = ''
+    form.podSpec.fsGroup = ''
+    form.podSpec.volumes = []
+    form.containers = form.containers.filter((c) => !c.isInit)
+
+    const generated = yaml.load(
+      generateWorkloadYaml(form, 'daemonsets')
+    ) as Record<string, unknown>
+    const merged = mergeEditedManifest(generated, original)
+    const podSpec = (
+      (merged.spec as Record<string, unknown>).template as {
+        spec: Record<string, unknown>
+      }
+    ).spec
+
+    expect(podSpec.automountServiceAccountToken).toBeUndefined()
+    expect(podSpec.imagePullSecrets).toBeUndefined()
+    expect(podSpec.terminationGracePeriodSeconds).toBeUndefined()
+    expect(podSpec.volumes).toBeUndefined()
+    expect(podSpec.initContainers).toBeUndefined()
+    // 表单不建模 runAsUser，只删掉被清空的 fsGroup。
+    expect(podSpec.securityContext).toEqual({ runAsUser: 1000 })
+  })
+
+  it('Deployment 升级参数清空后不恢复，rollingUpdate 不会残留旧值', () => {
+    const original = {
+      apiVersion: 'apps/v1',
+      kind: 'Deployment',
+      metadata: { name: 'web', namespace: 'default' },
+      spec: {
+        replicas: 1,
+        selector: { matchLabels: { app: 'web' } },
+        strategy: {
+          type: 'RollingUpdate',
+          rollingUpdate: { maxSurge: '50%', maxUnavailable: '10%' },
+        },
+        minReadySeconds: 10,
+        revisionHistoryLimit: 5,
+        progressDeadlineSeconds: 60,
+        template: {
+          metadata: { labels: { app: 'web' } },
+          spec: { containers: [{ name: 'app', image: 'nginx:1.25' }] },
+        },
+      },
+    }
+    const form = parseYamlToFormData(
+      yaml.dump(original),
+      'deployments',
+      initialFormData
+    )
+    form.strategy.maxSurge = ''
+    form.strategy.maxUnavailable = ''
+    form.strategy.minReadySeconds = ''
+    form.strategy.revisionHistoryLimit = ''
+    form.strategy.progressDeadlineSeconds = ''
+
+    const generated = yaml.load(
+      generateWorkloadYaml(form, 'deployments')
+    ) as Record<string, unknown>
+    const merged = mergeEditedManifest(generated, original)
+    const spec = merged.spec as Record<string, unknown>
+
+    // 两个滚动参数都清空时生成物不写 strategy：删掉线上旧值，回落到 API 默认。
+    expect(spec.strategy).toBeUndefined()
+    expect(spec.minReadySeconds).toBeUndefined()
+    expect(spec.revisionHistoryLimit).toBeUndefined()
+    expect(spec.progressDeadlineSeconds).toBeUndefined()
+  })
+
+  it('StatefulSet 清空 partition 后不会从线上 updateStrategy 恢复', () => {
+    const original = {
+      apiVersion: 'apps/v1',
+      kind: 'StatefulSet',
+      metadata: { name: 'db', namespace: 'default' },
+      spec: {
+        serviceName: 'db',
+        replicas: 1,
+        selector: { matchLabels: { app: 'db' } },
+        updateStrategy: {
+          type: 'RollingUpdate',
+          rollingUpdate: { partition: 2 },
+        },
+        minReadySeconds: 10,
+        revisionHistoryLimit: 5,
+        template: {
+          metadata: { labels: { app: 'db' } },
+          spec: { containers: [{ name: 'app', image: 'nginx:1.25' }] },
+        },
+      },
+    }
+    const form = parseYamlToFormData(
+      yaml.dump(original),
+      'statefulsets',
+      initialFormData
+    )
+    form.strategy.partition = ''
+    form.strategy.minReadySeconds = ''
+    form.strategy.revisionHistoryLimit = ''
+
+    const generated = yaml.load(
+      generateWorkloadYaml(form, 'statefulsets')
+    ) as Record<string, unknown>
+    const merged = mergeEditedManifest(generated, original)
+    const spec = merged.spec as Record<string, unknown>
+
+    expect(spec.updateStrategy).toEqual({ type: 'RollingUpdate' })
+    expect(spec.minReadySeconds).toBeUndefined()
+    expect(spec.revisionHistoryLimit).toBeUndefined()
+  })
+
+  it('DaemonSet 表单不建模的 minReadySeconds 保存时不会被删掉', () => {
+    const original = {
+      apiVersion: 'apps/v1',
+      kind: 'DaemonSet',
+      metadata: { name: 'agent', namespace: 'default' },
+      spec: {
+        selector: { matchLabels: { app: 'agent' } },
+        minReadySeconds: 7,
+        template: {
+          metadata: { labels: { app: 'agent' } },
+          spec: { containers: [{ name: 'app', image: 'nginx:1.25' }] },
+        },
+      },
+    }
+    const form = parseYamlToFormData(
+      yaml.dump(original),
+      'daemonsets',
+      initialFormData
+    )
+    const generated = yaml.load(
+      generateWorkloadYaml(form, 'daemonsets')
+    ) as Record<string, unknown>
+    const merged = mergeEditedManifest(generated, original)
+    const spec = merged.spec as Record<string, unknown>
+
+    expect(spec.minReadySeconds).toBe(7)
+  })
+
   it('表单表达不了的 preferred nodeAffinity 保存时不会被删掉', () => {
     const original = {
       apiVersion: 'apps/v1',
