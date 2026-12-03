@@ -57,3 +57,15 @@ export function restoreBinaryData(
 
   return { ...configMap, binaryData }
 }
+
+/**
+ * 编辑 immutable ConfigMap 时保留该字段：`immutable` 一旦设为 true 就不能再改回，
+ * PUT 里丢掉它会被 API 以不可变字段拒绝（连只改标签/注解都会失败）。
+ */
+export function preserveConfigMapImmutable(
+  manifest: ConfigMap,
+  existing: ConfigMap | undefined
+): ConfigMap {
+  if (existing?.immutable === true) manifest.immutable = true
+  return manifest
+}

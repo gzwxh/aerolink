@@ -224,8 +224,10 @@ export function mergeServiceUpdate(
     ...generatedSpec,
   }
 
-  // 这几个字段的「没填」就是「不要」，不能留着线上对象里的旧值。
-  for (const key of ['selector', 'sessionAffinity', 'externalName']) {
+  // 这几个字段的「没填」就是「不要」，不能留着线上对象里的旧值：
+  // 选择器 / 端口被删空、sessionAffinity 改回 None、ExternalName 切回 ClusterIP
+  // 之后都得真的消失（YAML 手改删掉 ports 时同样适用）。
+  for (const key of ['selector', 'sessionAffinity', 'externalName', 'ports']) {
     if (generatedSpec[key] === undefined) {
       delete spec[key]
     }

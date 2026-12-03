@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildDecodedConfigMap, restoreBinaryData } from './configmap-yaml'
+import {
+  buildDecodedConfigMap,
+  preserveConfigMapImmutable,
+  restoreBinaryData,
+} from './configmap-yaml'
 
 const textPayload = (text: string) =>
   btoa(String.fromCharCode(...new TextEncoder().encode(text)))
@@ -112,5 +116,30 @@ describe('restoreBinaryData', () => {
     }
 
     expect(restoreBinaryData(configMap, new Set())).toBe(configMap)
+  })
+})
+
+describe('preserveConfigMapImmutable', () => {
+  const manifest = () => ({
+    apiVersion: 'v1' as const,
+    kind: 'ConfigMap' as const,
+    metadata: { name: 'demo' },
+  })
+
+  it('编辑 immutable ConfigMap 时保留 immutable', () => {
+    const next = preserveConfigMapImmutable(manifest(), {
+      ...manifest(),
+      immutable: true,
+    })
+    expect(next.immutable).toBe(true)
+  })
+
+  it('普通 ConfigMap 与创建时不写 immutable', () => {
+    expect(preserveConfigMapImmutable(manifest(), undefined).immutable).toBe(
+      undefined
+    )
+    expect(
+      preserveConfigMapImmutable(manifest(), { ...manifest() }).immutable
+    ).toBe(undefined)
   })
 })

@@ -189,6 +189,12 @@ describe('service 表单数据层', () => {
     expect(spec.sessionAffinity).toBeUndefined()
     expect(spec.clusterIP).toBe('10.96.0.10')
 
+    // YAML 手改模式下删掉 ports：合并后不能把线上端口带回来。
+    const noPorts = manifest(form())
+    delete (noPorts.spec as Record<string, unknown>).ports
+    const withoutPorts = mergeServiceUpdate(noPorts, existing)
+    expect((withoutPorts.spec as Record<string, unknown>).ports).toBeUndefined()
+
     // ExternalName 同理：切回 ClusterIP 后 externalName 不该留着。
     const external = mergeServiceUpdate(
       manifest(form({ serviceType: 'ClusterIP' })),

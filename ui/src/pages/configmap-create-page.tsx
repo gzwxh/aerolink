@@ -11,6 +11,7 @@ import { toast } from 'sonner'
 import { applyResource, useResource } from '@/lib/api'
 import { prepareCloneResource } from '@/lib/clone-manifest'
 import { useClusterNavigate } from '@/lib/cluster-path'
+import { preserveConfigMapImmutable } from '@/lib/configmap-yaml'
 import { getClusterScopedStorageKey } from '@/lib/current-cluster'
 import {
   DESCRIPTION_ANNOTATION,
@@ -210,28 +211,31 @@ export function ConfigMapCreatePage({ clone = false }: { clone?: boolean }) {
     if (description.trim()) {
       annotationRecord[DESCRIPTION_ANNOTATION] = description.trim()
     }
-    return {
-      apiVersion: 'v1',
-      kind: 'ConfigMap',
-      metadata: {
-        name: name.trim(),
-        namespace,
-        // 编辑态必须带上线上对象的 resourceVersion：不带的 apply 是**无条件覆盖**，
-        // 「A 打开 → B 先存 → A 再存」会把 B 的改动无声抹掉（缺陷 D-57）。
-        // 带上之后服务端按乐观锁判冲突，回 409 + 「对象已被他人修改，请刷新后重试」
-        // （见 D-28 / D-29）。工作负载与 Service / PV / StorageClass 表单早就
-        // 从线上对象展开，本来就有这个值。
-        ...(isEdit && existing?.metadata?.resourceVersion
-          ? { resourceVersion: existing.metadata.resourceVersion }
-          : {}),
-        ...(Object.keys(labelRecord).length > 0 && { labels: labelRecord }),
-        ...(Object.keys(annotationRecord).length > 0 && {
-          annotations: annotationRecord,
-        }),
+    return preserveConfigMapImmutable(
+      {
+        apiVersion: 'v1',
+        kind: 'ConfigMap',
+        metadata: {
+          name: name.trim(),
+          namespace,
+          // 编辑态必须带上线上对象的 resourceVersion：不带的 apply 是**无条件覆盖**，
+          // 「A 打开 → B 先存 → A 再存」会把 B 的改动无声抹掉（缺陷 D-57）。
+          // 带上之后服务端按乐观锁判冲突，回 409 + 「对象已被他人修改，请刷新后重试」
+          // （见 D-28 / D-29）。工作负载与 Service / PV / StorageClass 表单早就
+          // 从线上对象展开，本来就有这个值。
+          ...(isEdit && existing?.metadata?.resourceVersion
+            ? { resourceVersion: existing.metadata.resourceVersion }
+            : {}),
+          ...(Object.keys(labelRecord).length > 0 && { labels: labelRecord }),
+          ...(Object.keys(annotationRecord).length > 0 && {
+            annotations: annotationRecord,
+          }),
+        },
+        ...(Object.keys(data).length > 0 && { data }),
+        ...(Object.keys(binaryData).length > 0 && { binaryData }),
       },
-      ...(Object.keys(data).length > 0 && { data }),
-      ...(Object.keys(binaryData).length > 0 && { binaryData }),
-    }
+      isEdit ? (existing as ConfigMap | undefined) : undefined
+    )
   }
 
   // 每次渲染重新生成：manifest 很小，保持派生
