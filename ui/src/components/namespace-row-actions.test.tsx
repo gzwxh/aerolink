@@ -66,6 +66,25 @@ describe('删命名空间要逐字输入名称', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1)
   })
 
+  it('一键输入自动填入名称后即可删除', async () => {
+    const onConfirm = renderDialog()
+    const user = userEvent.setup()
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'deleteConfirmation.fillConfirmName',
+      })
+    )
+    expect(confirmInput('team-a')).toHaveValue('team-a')
+
+    const deleteBtn = screen.getByRole('button', {
+      name: 'common.actions.delete',
+    })
+    expect(deleteBtn).toBeEnabled()
+    await user.click(deleteBtn)
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+  })
+
   it('切换目标命名空间时确认文本不残留（否则会带着上一个名字直接放行）', async () => {
     const { rerender } = render(
       <DeleteNamespaceDialog

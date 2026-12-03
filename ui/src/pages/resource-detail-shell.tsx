@@ -528,6 +528,7 @@ export function ResourceDetailShell<T>({
           resourceType={resourceType}
           namespace={namespace}
           relatedServices={deleteRelatedServices}
+          resource={data as Record<string, unknown> | undefined}
         />
       )}
 

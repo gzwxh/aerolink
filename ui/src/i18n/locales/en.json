@@ -2982,6 +2982,9 @@
   "deleteConfirmation": {
     "title": "Delete {{type}}",
     "description": "This action cannot be undone.",
+    "copied": "Copied",
+    "copyPodInfo": "Copy Pod info",
+    "fillConfirmName": "Fill in",
     "aboutToDelete": "You are about to delete:",
     "type": "Type",
     "typeToConfirm": "Type",

@@ -164,3 +164,33 @@ describe('ResourceDeleteConfirmationDialog 的关联 Service 联动删除', () =
     )
   })
 })
+
+describe('删除 Pod 的一键输入', () => {
+  it('点击后自动填入资源名，确认按钮从禁用变为可点', () => {
+    render(
+      <ResourceDeleteConfirmationDialog
+        open
+        onOpenChange={() => undefined}
+        resourceName="web-demo-5548bb84b-x82gv"
+        resourceType="pods"
+        namespace="default"
+      />
+    )
+
+    const input = screen.getByRole('textbox')
+    expect(input).toHaveValue('')
+    const deleteButton = screen.getByRole('button', { name: /delete/i })
+    expect(deleteButton).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: '一键输入' }))
+
+    expect(input).toHaveValue('web-demo-5548bb84b-x82gv')
+    expect(deleteButton).toBeEnabled()
+  })
+
+  it('非 Pod 资源（如 Deployment）的删除弹窗同样提供一键输入', () => {
+    renderDialog()
+
+    expect(screen.getByRole('button', { name: '一键输入' })).toBeInTheDocument()
+  })
+})

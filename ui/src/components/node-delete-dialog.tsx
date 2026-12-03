@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
+import { ConfirmFillInput } from '@/components/confirm-fill-input'
 
 interface NodeDeleteDialogProps {
   open: boolean
@@ -98,11 +98,13 @@ export function NodeDeleteDialog({
                   defaultValue: 'Enter {{name}} below to confirm:',
                 })}
               </p>
-              <Input
+              <ConfirmFillInput
+                id="node-delete-confirm"
                 value={typed}
-                onChange={(e) => setTyped(e.target.value)}
+                onChange={setTyped}
+                fillValue={targetName}
+                fillLabel={t('deleteConfirmation.fillConfirmName', '一键输入')}
                 placeholder={targetName}
-                autoComplete="off"
               />
             </>
           ) : (

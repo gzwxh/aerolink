@@ -202,6 +202,28 @@ describe('ResourceTable batch delete progress', () => {
     })
   })
 
+  it('确认对象个数可以一键输入', async () => {
+    renderTable()
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('checkbox', { name: /select all/i }))
+    await user.click(await screen.findByRole('button', { name: /delete/i }))
+
+    const input = screen.getByLabelText('resourceTable.batchDeleteTypeCount')
+    const confirmBtn = screen.getByRole('button', { name: /^delete$/i })
+    expect(input).toHaveValue('')
+    expect(confirmBtn).toBeDisabled()
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'deleteConfirmation.fillConfirmName',
+      })
+    )
+
+    expect(input).toHaveValue('3')
+    expect(confirmBtn).toBeEnabled()
+  })
+
   it('increments the done count as individual deletions complete', async () => {
     const resolvers: Array<() => void> = []
     mockDeleteResource.mockImplementation(

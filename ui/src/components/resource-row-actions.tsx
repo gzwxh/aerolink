@@ -31,6 +31,7 @@ import {
 } from '@/lib/api'
 import { useClusterNavigate } from '@/lib/cluster-path'
 import { servicesForWorkload } from '@/lib/k8s'
+import { podDeleteInfo } from '@/lib/pod-delete-info'
 import { deleteRelatedServices } from '@/lib/related-service-cleanup'
 import { getResourceFormEditPath } from '@/lib/resource-catalog'
 import { translateError } from '@/lib/utils'
@@ -315,6 +316,16 @@ export function ResourceRowActions<T extends RowActionResourceType>({
   const canRead = can(resourceType, 'get', { namespace })
   const canUpdate = can(resourceType, 'update', { namespace })
   const canDelete = can(resourceType, 'delete', { namespace })
+  // 删除 Pod 时弹窗里可一键复制 Node / IP 等排查信息（列表行里已有完整对象）。
+  const deleteCopyInfo = useMemo(() => {
+    if (resourceType !== 'pods') return undefined
+    const info = podDeleteInfo(resource as unknown as Pod, { name, namespace })
+    return {
+      label: t('deleteConfirmation.copyPodInfo', '复制 Pod 信息'),
+      text: info.text,
+      lines: info.lines,
+    }
+  }, [resourceType, resource, name, namespace, t])
   // 终端是连进 Pod 执行命令，判的是 pods 的 exec 权限。
   const canExec = can('pods', 'exec', { namespace })
   // 日志走独立的 log 动词（只读管理员有，自定义角色可能没有）。
@@ -838,6 +849,7 @@ export function ResourceRowActions<T extends RowActionResourceType>({
         namespace={namespace}
         onConfirm={() => void handleDelete()}
         isDeleting={isDeleting}
+        copyInfo={deleteCopyInfo}
         extraContent={
           relatedServiceNames.length ? (
             <RelatedServicesDeleteWarning names={relatedServiceNames} />

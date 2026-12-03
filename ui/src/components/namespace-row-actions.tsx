@@ -45,6 +45,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { CloneResourceDialog } from '@/components/clone-resource-dialog'
+import { ConfirmFillInput } from '@/components/confirm-fill-input'
 import { SimpleYamlEditor } from '@/components/simple-yaml-editor'
 import { UnsavedChangesConfirmDialog } from '@/components/unsaved-changes-confirm-dialog'
 
@@ -804,12 +805,13 @@ export function DeleteNamespaceDialog({
             <span className="font-semibold">{name}</span>{' '}
             {t('deleteConfirmation.toConfirm', 'to confirm')}
           </Label>
-          <Input
+          <ConfirmFillInput
             id="ns-delete-confirm"
             value={confirmText}
-            onChange={(event) => setConfirmText(event.target.value)}
+            onChange={setConfirmText}
+            fillValue={name}
+            fillLabel={t('deleteConfirmation.fillConfirmName', '一键输入')}
             placeholder={name}
-            autoComplete="off"
           />
         </div>
 

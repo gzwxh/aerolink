@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import type { Pod } from 'kubernetes-types/core/v1'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { ResourceType } from '@/types/api'
 import { deleteResource } from '@/lib/api'
 import { useClusterNavigate } from '@/lib/cluster-path'
+import { podDeleteInfo } from '@/lib/pod-delete-info'
 import { deleteRelatedServices } from '@/lib/related-service-cleanup'
 import {
   getResourceListPath,
@@ -26,6 +28,8 @@ interface ResourceDeleteConfirmationDialogProps {
    * 非空时弹窗里展示联动提醒，确认后会先删资源再删这些 Service。
    */
   relatedServices?: string[]
+  /** 详情页传入的完整对象；删除 Pod 时据此展示并复制 Node / IP 等排查信息。 */
+  resource?: Record<string, unknown>
 }
 
 export function ResourceDeleteConfirmationDialog({
@@ -36,10 +40,23 @@ export function ResourceDeleteConfirmationDialog({
   namespace,
   additionalNote,
   relatedServices,
+  resource,
 }: ResourceDeleteConfirmationDialogProps) {
   const [isDeleting, setIsDeleting] = useState(false)
   const navigate = useClusterNavigate()
   const { t } = useTranslation()
+  const copyInfo = useMemo(() => {
+    if (resourceType !== 'pods') return undefined
+    const info = podDeleteInfo(resource as Pod | undefined, {
+      name: resourceName,
+      namespace,
+    })
+    return {
+      label: t('deleteConfirmation.copyPodInfo', '复制 Pod 信息'),
+      text: info.text,
+      lines: info.lines,
+    }
+  }, [resourceType, resource, resourceName, namespace, t])
 
   const handleDelete = async (force?: boolean, wait?: boolean) => {
     setIsDeleting(true)
@@ -97,6 +114,7 @@ export function ResourceDeleteConfirmationDialog({
       isDeleting={isDeleting}
       namespace={namespace}
       additionalNote={additionalNote}
+      copyInfo={copyInfo}
       showAdditionalOptions={true}
       extraContent={
         relatedServices?.length ? (

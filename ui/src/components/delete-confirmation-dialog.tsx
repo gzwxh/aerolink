@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
+import { copyToClipboard } from '@/lib/clipboard'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -12,8 +14,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { ConfirmFillInput } from '@/components/confirm-fill-input'
 
 interface DeleteConfirmationDialogProps {
   open: boolean
@@ -30,6 +32,20 @@ interface DeleteConfirmationDialogProps {
   showAdditionalOptions?: boolean
   // 额外的删除选项（例如集群删除时是否一并删除权限绑定）。
   extraContent?: ReactNode
+  /**
+   * 可供一键复制的排查信息（目前用于删除 Pod）：弹窗里额外展示 Node / IP 等行，
+   * 并把完整文本复制出去。不传则不渲染。
+   */
+  copyInfo?: DeleteCopyInfo
+}
+
+export interface DeleteCopyInfo {
+  /** 复制按钮文案。 */
+  label: string
+  /** 一键复制出去的完整文本。 */
+  text: string
+  /** 在「即将删除」信息块里额外展示的行（Node、Pod IP 等）。 */
+  lines?: Array<{ label: string; value: string }>
 }
 
 export function DeleteConfirmationDialog({
@@ -44,6 +60,7 @@ export function DeleteConfirmationDialog({
   additionalNote,
   showAdditionalOptions = false,
   extraContent,
+  copyInfo,
 }: DeleteConfirmationDialogProps) {
   const { t } = useTranslation()
   const [confirmationInput, setConfirmationInput] = useState('')
@@ -61,6 +78,17 @@ export function DeleteConfirmationDialog({
   const handleConfirm = () => {
     if (confirmationInput === resourceName) {
       onConfirm(forceDelete, wait)
+    }
+  }
+
+  const handleCopy = async () => {
+    if (!copyInfo) return
+    if (await copyToClipboard(copyInfo.text)) {
+      toast.success(t('deleteConfirmation.copied', '已复制'))
+    } else {
+      toast.error(
+        t('common.messages.copyFailed', '复制失败，请手动选择文本后复制')
+      )
     }
   }
 
@@ -117,7 +145,25 @@ export function DeleteConfirmationDialog({
                     {namespace}
                   </p>
                 )}
+                {copyInfo?.lines?.map((line) => (
+                  <p key={line.label} className="break-all">
+                    <span className="font-medium">{line.label}:</span>{' '}
+                    {line.value}
+                  </p>
+                ))}
               </div>
+              {copyInfo && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-2 h-7 gap-1.5"
+                  onClick={() => void handleCopy()}
+                >
+                  <Copy className="size-3.5" />
+                  {copyInfo.label}
+                </Button>
+              )}
             </div>
           </div>
 
@@ -127,12 +173,13 @@ export function DeleteConfirmationDialog({
               <span className=" font-semibold">{resourceName}</span>{' '}
               {t('deleteConfirmation.toConfirm')}
             </Label>
-            <Input
+            <ConfirmFillInput
               id="confirmation"
               value={confirmationInput}
-              onChange={(e) => setConfirmationInput(e.target.value)}
+              onChange={setConfirmationInput}
+              fillValue={resourceName}
+              fillLabel={t('deleteConfirmation.fillConfirmName', '一键输入')}
               placeholder={resourceName}
-              autoComplete="off"
             />
           </div>
           {showAdditionalOptions && (

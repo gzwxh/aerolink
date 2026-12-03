@@ -34,8 +34,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { ConfirmFillInput } from '@/components/confirm-fill-input'
 
 import { ErrorMessage } from './error-message'
 import { ResourceBatchActionDialog } from './resource-batch-action-dialog'
@@ -909,12 +909,13 @@ function ResourceTableContent<T>({
                   count: batchDeleteTargets.length,
                 })}
               </Label>
-              <Input
+              <ConfirmFillInput
                 id="batch-delete-confirm"
                 value={batchDeleteConfirm}
-                onChange={(event) => setBatchDeleteConfirm(event.target.value)}
+                onChange={setBatchDeleteConfirm}
+                fillValue={String(batchDeleteTargets.length)}
+                fillLabel={t('deleteConfirmation.fillConfirmName', '一键输入')}
                 placeholder={String(batchDeleteTargets.length)}
-                autoComplete="off"
               />
             </div>
           </div>
